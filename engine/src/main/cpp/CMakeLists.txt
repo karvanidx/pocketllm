@@ -47,6 +47,14 @@ endif()
 
 add_subdirectory(${LLAMA_SRC} build-llama)
 
+# AGP strips native libraries it compiles for the app module, but not the ones arriving
+# from a library module's externalNativeBuild. Without this the APK carries ~190 MB of
+# DWARF sections. Debug builds keep the optimisation level, they just stop emitting
+# symbols, because the engine is benchmarked from debug installs too.
+if(CMAKE_BUILD_TYPE STREQUAL "Release" OR CMAKE_BUILD_TYPE STREQUAL "RelWithDebInfo")
+    add_compile_options(-g0)
+endif()
+
 add_library(${CMAKE_PROJECT_NAME} SHARED
         ai_chat.cpp)
 

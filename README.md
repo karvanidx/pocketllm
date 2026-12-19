@@ -113,9 +113,14 @@ behind the legacy permission, capped at `maxSdkVersion="28"`.
 
 ## APK size
 
-The debug APK is large: native libraries in a debug build keep their symbols, and ggml is
-compiled with per-architecture CPU variants so each phone picks its best kernel at runtime.
-The `release` variant is stripped and minified, which is what you want for actual use.
+Native code is built without debug info and the release variant is minified, so a release
+APK is roughly 35 MB. That size is mostly llama.cpp: `ggml` is compiled once per CPU
+architecture (`armv8.0` through `armv9.2`) so each phone dispatches to its best kernel at
+runtime instead of running a lowest-common-denominator build.
+
+Note that AGP does not strip native libraries contributed by a library module, which is why
+`engine/src/main/cpp/CMakeLists.txt` passes `-g0` for release builds. Without it the same
+APK is about 230 MB of DWARF sections.
 
 ## Known limits
 
