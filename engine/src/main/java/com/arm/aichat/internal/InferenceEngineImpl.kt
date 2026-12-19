@@ -303,7 +303,8 @@ internal class InferenceEngineImpl private constructor(
                 is InferenceEngine.State.Uninitialized,
                 is InferenceEngine.State.Initializing,
                 is InferenceEngine.State.Initialized,
-                is InferenceEngine.State.UnloadingModel -> Unit // nothing resident
+                is InferenceEngine.State.UnloadingModel,
+                is InferenceEngine.State.LoadingModel -> Unit // nothing to unload yet
 
                 is InferenceEngine.State.ModelReady,
                 is InferenceEngine.State.Benchmarking,
