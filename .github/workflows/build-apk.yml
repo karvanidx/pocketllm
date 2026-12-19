@@ -46,16 +46,22 @@ jobs:
           fi
           git -C third_party/llama.cpp rev-parse HEAD
 
-      - uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          set -uo pipefail
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          # 'yes' exits 141 once sdkmanager stops reading; that is expected.
+          yes | "$SDKMANAGER" --licenses > /dev/null || true
 
       - name: Install SDK packages
         run: |
           set -euo pipefail
-          yes | sdkmanager --install \
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" --install \
             "platforms;android-36" \
             "build-tools;36.0.0" \
             "ndk;$NDK_VERSION" \
-            "cmake;$CMAKE_VERSION" > /dev/null
+            "cmake;$CMAKE_VERSION"
 
       - uses: gradle/actions/setup-gradle@v4
         with:
