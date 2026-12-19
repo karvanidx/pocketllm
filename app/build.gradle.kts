@@ -53,6 +53,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+        jniLibs {
+            // ggml loads its CPU backends with dlopen() from nativeLibraryDir, which only
+            // contains the files when they are extracted at install time. Without this the
+            // APK stores them in place and the backend scan finds nothing.
+            useLegacyPackaging = true
+        }
     }
 }
 

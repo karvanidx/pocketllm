@@ -2,6 +2,7 @@
 #include <jni.h>
 #include <algorithm>
 #include <cmath>
+#include <sched.h>
 #include <iomanip>
 #include <sstream>
 #include <string>
@@ -67,7 +68,10 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_init(JNIEnv *env, jobject /*unu
 
     // Initialize backends
     llama_backend_init();
-    LOGi("Backend initiated; Log handler set.");
+    LOGi("Backend initiated; %d backend(s) registered", (int) ggml_backend_reg_count());
+    for (size_t i = 0; i < ggml_backend_reg_count(); i++) {
+        LOGi("  backend: %s", ggml_backend_reg_name(ggml_backend_reg_get(i)));
+    }
 }
 
 extern "C"
@@ -97,14 +101,28 @@ Java_com_arm_aichat_internal_InferenceEngineImpl_load(JNIEnv *env, jobject, jstr
     return 0;
 }
 
+/**
+ * Cores this process may actually run on. _SC_NPROCESSORS_ONLN reports every core in the
+ * SoC (8 on a Redmi 13, of which the scheduler grants us 2), so affinity is the honest
+ * source: picking 6 threads for 2 usable cores is slower than picking 2.
+ */
+static int available_cpus() {
+    cpu_set_t set;
+    CPU_ZERO(&set);
+    if (sched_getaffinity(0, sizeof(set), &set) == 0) {
+        const int count = CPU_COUNT(&set);
+        if (count > 0) return count;
+    }
+    const long online = sysconf(_SC_NPROCESSORS_ONLN);
+    return online > 0 ? (int) online : 1;
+}
+
 static int resolve_threads() {
     if (g_n_threads > 0) {
         return std::max(N_THREADS_MIN, std::min(N_THREADS_MAX, g_n_threads));
     }
-    // Leave headroom so the UI thread and the OS stay responsive.
-    return std::max(N_THREADS_MIN, std::min(N_THREADS_MAX,
-                                           (int) sysconf(_SC_NPROCESSORS_ONLN) -
-                                           N_THREADS_HEADROOM));
+    // Past four threads, single-stream decode gains little on a phone.
+    return std::max(1, std::min(4, available_cpus()));
 }
 
 static llama_context *init_context(llama_model *model, const int n_ctx = DEFAULT_CONTEXT_SIZE) {

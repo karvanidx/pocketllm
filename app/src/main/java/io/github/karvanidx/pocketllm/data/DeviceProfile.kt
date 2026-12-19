@@ -28,11 +28,12 @@ data class DeviceProfile(
         get() = (totalRamBytes * RAM_BUDGET_RATIO).toLong()
 
     /**
-     * Threads to give llama.cpp. One core is left for the UI thread; on a 2-core budget
-     * that means a single thread, which measures faster than oversubscribing.
+     * Threads to give llama.cpp when the user leaves the setting on auto. Uses every core
+     * the scheduler grants us up to four: past that, single-stream decode on a phone gains
+     * little and starts to contend. Matches resolve_threads() in the native engine.
      */
     val recommendedThreads: Int
-        get() = (cpuCores - 1).coerceIn(1, MAX_THREADS)
+        get() = cpuCores.coerceIn(1, 4)
 
     val totalRamGb: Double get() = totalRamBytes / 1024.0 / 1024.0 / 1024.0
 

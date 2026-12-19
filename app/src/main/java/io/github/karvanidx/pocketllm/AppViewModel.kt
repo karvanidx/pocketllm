@@ -123,6 +123,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                CrashReporter.reportError(getApplication(), "download ${spec.id}", e)
                 _downloads.value = _downloads.value + (
                     spec.id to DownloadState(error = e.message ?: "Download failed")
                     )
@@ -210,6 +211,14 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
                 _loadedContext.value = s.contextSize
                 _messages.value = emptyList()
             } catch (e: Exception) {
+                // Non-fatal, but still worth a file: this is how a phone without adb
+                // reports why a model refused to load.
+                CrashReporter.reportError(
+                    getApplication(),
+                    label = "loadModel ${file.name}",
+                    throwable = e,
+                    detail = "engine state: ${engine.state.value}",
+                )
                 _errorMessage.value = e.message ?: "Failed to load model"
             } finally {
                 _busyMessage.value = null
@@ -265,6 +274,7 @@ class AppViewModel(application: Application) : AndroidViewModel(application) {
             } catch (e: CancellationException) {
                 // User pressed stop: keep whatever was generated.
             } catch (e: Exception) {
+                CrashReporter.reportError(getApplication(), "generate", e)
                 _errorMessage.value = e.message ?: "Generation failed"
             } finally {
                 val text = collected.toString()

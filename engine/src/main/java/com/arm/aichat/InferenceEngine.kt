@@ -103,4 +103,7 @@ val State.isModelLoaded: Boolean
         this is State.ProcessingUserPrompt ||
         this is State.Generating
 
-class UnsupportedArchitectureException : Exception()
+class UnsupportedArchitectureException(
+    message: String = "Model could not be loaded: no usable ggml backend, unsupported " +
+        "architecture, corrupt file, or not enough free memory.",
+) : Exception(message)

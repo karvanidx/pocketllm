@@ -179,9 +179,13 @@ internal class InferenceEngineImpl private constructor(
                 _readyForSystemPrompt = false
                 _state.value = InferenceEngine.State.LoadingModel
                 config.let { setParams(it.contextSize, it.threads, it.temperature) }
-                load(pathToModel).let {
-                    // TODO-han.yin: find a better way to pass other error codes
-                    if (it != 0) throw UnsupportedArchitectureException()
+                load(pathToModel).let { code ->
+                    if (code != 0) {
+                        throw UnsupportedArchitectureException(
+                            "Model load failed (native code $code). If this phone has " +
+                                "enough free RAM, the file may be incomplete.",
+                        )
+                    }
                 }
                 prepare().let {
                     if (it != 0) throw IOException("Failed to prepare resources")

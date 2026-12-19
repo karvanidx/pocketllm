@@ -1,5 +1,6 @@
 package io.github.karvanidx.pocketllm
 
+import android.app.ActivityManager
 import android.content.ContentValues
 import android.content.Context
 import android.os.Build
@@ -13,15 +14,16 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Writes a crash dump to shared storage so a stack trace can be read without adb or a
- * logcat tool: `Download/pocketllm/crash/crash-<timestamp>.txt`.
+ * Writes readable diagnostics to shared storage so a failure can be understood without adb:
+ * `Download/pocketllm/crash/crash-*.txt` for uncaught exceptions and `error-*.txt` for
+ * failures the app caught and recovered from.
  *
- * Scoped storage forbids plain file writes to Downloads on Android 10+, so the dump is
- * inserted through MediaStore there. Android 8-9 still uses a direct file write, which
- * is why the manifest declares legacy write permission with `maxSdkVersion="28"`.
+ * Scoped storage forbids plain file writes to Downloads on Android 10+, so dumps are inserted
+ * through MediaStore there. Android 8-9 still uses a direct file write, which is why the
+ * manifest declares legacy write permission with `maxSdkVersion="28"`.
  *
- * Every failure is swallowed: a crash reporter that throws while handling a crash is
- * worse than no crash reporter.
+ * Every failure is swallowed: a crash reporter that throws while handling a crash is worse
+ * than no crash reporter.
  */
 object CrashReporter {
 
@@ -33,7 +35,10 @@ object CrashReporter {
         val previous = Thread.getDefaultUncaughtExceptionHandler()
 
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            runCatching { writeDump(appContext, thread, throwable) }
+            runCatching {
+                val report = buildReport(appContext, thread, throwable)
+                writeText(appContext, "crash-${stamp()}.txt", report)
+            }
             if (previous != null) {
                 previous.uncaughtException(thread, throwable)
             } else {
@@ -42,29 +47,52 @@ object CrashReporter {
         }
     }
 
-    /** Returns the location that was written, or null if nothing could be saved. */
-    fun writeDump(context: Context, thread: Thread, throwable: Throwable): String? {
-        val report = buildReport(context, thread, throwable)
-        val fileName = "crash-" +
-            SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date()) +
-            ".txt"
+    /**
+     * Records a failure the app survived, such as a model that refused to load. Returns the
+     * public path it was written to, or null if only the private copy succeeded.
+     */
+    fun reportError(
+        context: Context,
+        label: String,
+        throwable: Throwable? = null,
+        detail: String = "",
+    ): String? = runCatching {
+        val appContext = context.applicationContext
+        val report = buildString {
+            appendLine("PocketLLM error report")
+            appendLine("label: $label")
+            appendLine("time: ${timestamp()}")
+            appendLine()
+            appendLine(deviceHeader(appContext))
+            if (throwable != null) {
+                appendLine("exception: ${throwable.javaClass.name}: ${throwable.message}")
+                appendLine(throwable.stackTraceToString().take(MAX_STACK_CHARS))
+            }
+            if (detail.isNotBlank()) {
+                appendLine()
+                appendLine(detail)
+            }
+        }
+        writeText(appContext, "error-${stamp()}.txt", report)
+    }.getOrNull()
 
-        // Always keep a private copy: it works with no permissions at all and survives
-        // whatever the media store decides to do.
+    /** Writes [text] to the private crash directory and, best effort, to shared storage. */
+    fun writeText(context: Context, fileName: String, text: String): String? {
+        val appContext = context.applicationContext
+
+        // The private copy needs no permission and always works.
         runCatching {
-            val privateDir = File(context.filesDir, "crash").apply { mkdirs() }
-            File(privateDir, fileName).writeText(report)
+            val privateDir = File(appContext.filesDir, "crash").apply { mkdirs() }
+            File(privateDir, fileName).writeText(text)
         }
 
-        val publicPath = runCatching {
+        return runCatching {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                writeViaMediaStore(context, fileName, report)
+                writeViaMediaStore(appContext, fileName, text)
             } else {
-                writeLegacy(fileName, report)
+                writeLegacy(fileName, text)
             }
         }.getOrNull()
-
-        return publicPath
     }
 
     private fun writeViaMediaStore(context: Context, fileName: String, report: String): String? {
@@ -100,7 +128,7 @@ object CrashReporter {
     }
 
     private fun buildReport(context: Context, thread: Thread, throwable: Throwable): String {
-        val stack = throwable.stackTraceToString().take(MAX_STACK_CHARS)
+        val settings = runCatching { SettingsStore(context).load() }.getOrNull()
         val cause = throwable.cause
         val causeText = if (cause != null && cause !== throwable) {
             "\nCaused by: ${cause.javaClass.name}: ${cause.message}\n" +
@@ -108,38 +136,53 @@ object CrashReporter {
         } else {
             ""
         }
-        val settings = runCatching { SettingsStore(context).load() }.getOrNull()
-        val memory = runCatching {
-            val info = android.app.ActivityManager.MemoryInfo()
-            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as android.app.ActivityManager
-            am.getMemoryInfo(info)
-            "total=${info.totalMem / (1024 * 1024)}MB available=${info.availMem / (1024 * 1024)}MB lowMemory=${info.lowMemory}"
-        }.getOrNull()
-
-        val versionName = runCatching {
-            context.packageManager.getPackageInfo(context.packageName, 0).versionName
-        }.getOrNull() ?: "unknown"
 
         return buildString {
             appendLine("PocketLLM crash report")
-            appendLine("time: " + SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date()))
+            appendLine("time: ${timestamp()}")
             appendLine()
-            appendLine("app: $versionName (${context.packageName})")
-            appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
-            appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
-            appendLine("soc: ${if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) Build.SOC_MODEL else Build.HARDWARE}")
-            appendLine("abi: ${Build.SUPPORTED_ABIS.joinToString()}")
-            appendLine("cores: ${Runtime.getRuntime().availableProcessors()}")
-            appendLine("memory: ${memory ?: "unknown"}")
-            appendLine()
-            appendLine("settings: model=${settings?.modelPath ?: "none"} ctx=${settings?.contextSize} threads=${settings?.threads} temp=${settings?.temperature}")
+            appendLine(deviceHeader(context))
+            appendLine(
+                "settings: model=${settings?.modelPath ?: "none"} ctx=${settings?.contextSize} " +
+                    "threads=${settings?.threads} temp=${settings?.temperature}"
+            )
             appendLine()
             appendLine("thread: ${thread.name}")
             appendLine("${throwable.javaClass.name}: ${throwable.message}")
-            appendLine(stack)
-            if (causeText.isNotEmpty()) {
-                appendLine(causeText)
-            }
+            appendLine(throwable.stackTraceToString().take(MAX_STACK_CHARS))
+            if (causeText.isNotEmpty()) appendLine(causeText)
         }
     }
+
+    private fun deviceHeader(context: Context): String = buildString {
+        val versionName = runCatching {
+            context.packageManager.getPackageInfo(context.packageName, 0).versionName
+        }.getOrNull() ?: "unknown"
+        val memory = runCatching {
+            val info = ActivityManager.MemoryInfo()
+            val am = context.getSystemService(Context.ACTIVITY_SERVICE) as ActivityManager
+            am.getMemoryInfo(info)
+            "total=${info.totalMem / (1024 * 1024)}MB available=${info.availMem / (1024 * 1024)}MB " +
+                "lowMemory=${info.lowMemory}"
+        }.getOrNull() ?: "unknown"
+        val soc = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            Build.SOC_MODEL
+        } else {
+            Build.HARDWARE
+        }
+
+        appendLine("app: $versionName (${context.packageName})")
+        appendLine("android: ${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})")
+        appendLine("device: ${Build.MANUFACTURER} ${Build.MODEL} (${Build.DEVICE})")
+        appendLine("soc: $soc")
+        appendLine("abi: ${Build.SUPPORTED_ABIS.joinToString()}")
+        appendLine("cores: ${Runtime.getRuntime().availableProcessors()}")
+        appendLine("memory: $memory")
+    }
+
+    private fun timestamp(): String =
+        SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(Date())
+
+    private fun stamp(): String =
+        SimpleDateFormat("yyyyMMdd-HHmmss", Locale.US).format(Date())
 }
