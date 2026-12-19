@@ -83,12 +83,39 @@ gradle assembleDebug -Px86        # also build x86_64 for the emulator
 
 1. Push the repo to GitHub (the package name assumes the account `karvanidx`).
 2. Actions -> `build-apk` -> the run triggered by your push.
-3. About half an hour later, download `pocketllm-debug-apk` from the run's Artifacts
-   section and install it (`applicationId ...pocketllm.debug`).
+3. About ten minutes later, download the `pocketllm-apk` artifact from the run.
 4. `workflow_dispatch` lets you rebuild without pushing a commit.
+
+On the phone, staging it is one command:
+
+```sh
+./scripts/stage-apk.sh
+# -> /sdcard/Download/pocketllm/apks/pocketllm-<version>-<buildType>-arm64-v8a.apk
+```
 
 CI pins llama.cpp by commit rather than by branch, so an upstream change cannot silently
 break the build.
+
+## Crash logs
+
+An uncaught exception writes a plain-text dump to shared storage, so a stack trace can be
+read without adb:
+
+```
+/sdcard/Download/pocketllm/crash/crash-<yyyyMMdd>-<HHmmss>.txt
+```
+
+The dump records the exception, the thread, a device snapshot and the generation settings
+that were active. A private copy goes to the app's own `files/crash` directory in case the
+public write is refused. Android 10+ inserts it through MediaStore, which is why the app
+needs no storage permission on modern versions; Android 8-9 falls back to a direct write
+behind the legacy permission, capped at `maxSdkVersion="28"`.
+
+## APK size
+
+The debug APK is large: native libraries in a debug build keep their symbols, and ggml is
+compiled with per-architecture CPU variants so each phone picks its best kernel at runtime.
+The `release` variant is stripped and minified, which is what you want for actual use.
 
 ## Known limits
 

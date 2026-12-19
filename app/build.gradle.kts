@@ -27,10 +27,10 @@ android {
             versionNameSuffix = "-debug"
         }
         release {
-            // v0.1 ships unsigned-by-release-key; CI signs with the debug key so that
-            // the artifact is directly installable. Replace before any real distribution.
-            isMinifyEnabled = false
-            isShrinkResources = false
+            // Signed with the debug key so CI artifacts are directly installable. Replace
+            // this before distributing anywhere real.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro",
