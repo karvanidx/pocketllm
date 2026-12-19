@@ -53,6 +53,9 @@ endif()
 # passes varies by version, and an unstripped engine is 190 MB of DWARF.
 if(NOT CMAKE_BUILD_TYPE STREQUAL "Debug")
     add_compile_options(-g0)
+    # -g0 removes DWARF but keeps the symbol tables, which are another 35 MB across the
+    # 11 objects. Strip at link time; .dynsym survives, which is what dlopen needs.
+    add_link_options(-Wl,--strip-all)
 endif()
 
 add_subdirectory(${LLAMA_SRC} build-llama)
