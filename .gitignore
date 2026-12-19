@@ -1,0 +1,11 @@
+.gradle/
+.kotlin/
+build/
+local.properties
+.idea/
+*.iml
+captures/
+.cxx/
+
+# llama.cpp is fetched by the build; never commit it.
+third_party/llama.cpp/
